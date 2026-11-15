@@ -10,7 +10,8 @@ import unicodedata
 import json
 from datetime import datetime, timezone, timedelta
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
-from telegram.error import NetworkError, Conflict
+from telegram.error import NetworkError, Conflict, TimedOut
+from telegram.request import HTTPXRequest
 from telegram.ext import (
     ApplicationBuilder, CommandHandler, MessageHandler, CallbackQueryHandler,
     filters, ContextTypes
@@ -28,15 +29,27 @@ from flask import Flask
 from threading import Thread
 
 web_app = Flask(__name__)
+logging.getLogger("werkzeug").setLevel(logging.WARNING)  # menos ruido por los pings del cron
 
 @web_app.route('/')
 def home():
     return "Esta vivo, tu puedes amor"
 
-def run_web():
-    web_app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 8080)))
+@web_app.route('/health')
+def health():
+    return "ok", 200
 
-Thread(target=run_web, daemon=True).start()
+def _servidor_web_forever():
+    """Mantiene Flask vivo: si se cae por cualquier motivo, lo levanta de nuevo."""
+    while True:
+        try:
+            web_app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 8080)),
+                        threaded=True, use_reloader=False)
+        except Exception:
+            logging.exception("Flask se cayó, reiniciando en 5s")
+        time.sleep(5)
+
+Thread(target=_servidor_web_forever, daemon=True).start()
 
 # --- ZONA HORARIA (Ciudad de México, sin horario de verano desde 2022) ---
 ADMIN_TZ = timezone(timedelta(hours=-6))  # México (UTC-6), la zona de la admin
@@ -66,7 +79,34 @@ PALETA_PERSONAS = [
 DATABASE_URL = os.environ.get("DATABASE_URL")
 
 def _get_conn():
-    return psycopg2.connect(DATABASE_URL, connect_timeout=10)
+    """Conecta a Postgres con keepalive y 3 intentos (Supabase puede cortar conexiones ociosas)."""
+    ultimo = None
+    for intento in range(3):
+        try:
+            return psycopg2.connect(
+                DATABASE_URL,
+                connect_timeout=10,
+                keepalives=1,
+                keepalives_idle=30,
+                keepalives_interval=10,
+                keepalives_count=5,
+            )
+        except psycopg2.OperationalError as e:
+            ultimo = e
+            logging.warning("DB: fallo de conexión (intento %d/3): %s", intento + 1, e)
+            time.sleep(2 * (intento + 1))
+    raise ultimo
+
+def _con_reintentos(fn, *args, **kwargs):
+    """Para el arranque: reintenta sin rendirse hasta que la BD responda."""
+    espera = 3
+    while True:
+        try:
+            return fn(*args, **kwargs)
+        except Exception:
+            logging.exception("Falló %s, reintento en %ss", getattr(fn, "__name__", fn), espera)
+            time.sleep(espera)
+            espera = min(espera * 2, 60)
 
 def _init_db():
     """Crea las tablas si no existen."""
@@ -1149,12 +1189,28 @@ async def _vigilante(app):
     while True:
         try:
             await _revisar_sesiones(app.bot)
+        except asyncio.CancelledError:
+            raise
         except Exception:
             logging.exception("Fallo en el vigilante de sesiones")
         await asyncio.sleep(60)
 
+def _lanzar_vigilante(app):
+    tarea = asyncio.create_task(_vigilante(app))
+    app.bot_data["vigilante"] = tarea
+
+    def _si_muere(t):
+        # Si por algo la tarea termina sola (no por cancelación), se vuelve a lanzar.
+        if not t.cancelled():
+            logging.error("El vigilante terminó inesperadamente (%r); relanzando", t.exception())
+            try:
+                _lanzar_vigilante(app)
+            except Exception:
+                logging.exception("No pude relanzar el vigilante")
+    tarea.add_done_callback(_si_muere)
+
 async def post_init(app):
-    app.bot_data["vigilante"] = asyncio.create_task(_vigilante(app))
+    _lanzar_vigilante(app)
 
 # --- MANEJADOR GLOBAL DE ERRORES ---
 
@@ -1178,23 +1234,23 @@ async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE):
     await _avisar_admins(context, f"⚠️ Error en el bot de asistencia:\n{detalle}")
 
 # --- MAIN ---
-if __name__ == '__main__':
-    token_bot = os.environ.get('TOKEN')
-    if not token_bot:
-        raise ValueError("No configuraste bien el TOKEN hijita, porfavor")
-    if not DATABASE_URL:
-        raise ValueError("No configuraste bien el DATABASE_URL hijita, porfavor")
 
-    print("🗄️ Verificando base de datos...")
-    _init_db()
-    config.update(_cargar_config())
-    if config.get("zona_horas") is not None:
-        ADMIN_TZ = timezone(timedelta(hours=int(config["zona_horas"])))
-
-    print("🤖 Iniciando bot de Telegram con run_polling...")
+def construir_aplicacion(token_bot):
+    # Timeouts holgados: Render a veces tarda en tener red lista o en responder
+    request = HTTPXRequest(
+        connection_pool_size=20,
+        connect_timeout=30, read_timeout=30, write_timeout=30, pool_timeout=30,
+    )
+    # Para getUpdates (long polling) el read_timeout debe ser mayor que el timeout de polling (10s por defecto)
+    updates_request = HTTPXRequest(
+        connection_pool_size=2,
+        connect_timeout=30, read_timeout=40, write_timeout=30, pool_timeout=30,
+    )
     application = (
         ApplicationBuilder()
         .token(token_bot)
+        .request(request)
+        .get_updates_request(updates_request)
         .concurrent_updates(True)
         .post_init(post_init)
         .build()
@@ -1230,5 +1286,45 @@ if __name__ == '__main__':
 
     # Errores
     application.add_error_handler(error_handler)
+    return application
 
-    application.run_polling(allowed_updates=Update.ALL_TYPES, drop_pending_updates=True)
+
+def main():
+    global ADMIN_TZ
+    token_bot = os.environ.get('TOKEN')
+    if not token_bot:
+        raise ValueError("No configuraste bien el TOKEN hijita, porfavor")
+    if not DATABASE_URL:
+        raise ValueError("No configuraste bien el DATABASE_URL hijita, porfavor")
+
+    print("🗄️ Verificando base de datos...")
+    _con_reintentos(_init_db)
+    config.update(_con_reintentos(_cargar_config))
+    if config.get("zona_horas") is not None:
+        ADMIN_TZ = timezone(timedelta(hours=int(config["zona_horas"])))
+
+    # Supervisor: si el bot se cae por red/Telegram/lo que sea, se levanta solo en vez de morir.
+    espera = 5
+    while True:
+        inicio = time.monotonic()
+        try:
+            print("🤖 Iniciando bot de Telegram con run_polling...")
+            asyncio.set_event_loop(asyncio.new_event_loop())  # run_polling cierra el loop al terminar
+            application = construir_aplicacion(token_bot)
+            application.run_polling(
+                allowed_updates=Update.ALL_TYPES,
+                drop_pending_updates=True,
+                bootstrap_retries=-1,   # si Telegram no responde al arrancar, sigue intentando
+            )
+            break  # parada limpia (SIGTERM/SIGINT de Render)
+        except Exception:
+            logging.exception("El bot se cayó")
+        if time.monotonic() - inicio > 600:
+            espera = 5  # estuvo estable un buen rato: reinicia el backoff
+        logging.info("Reiniciando el bot en %ss...", espera)
+        time.sleep(espera)
+        espera = min(espera * 2, 120)
+
+
+if __name__ == '__main__':
+    main()
