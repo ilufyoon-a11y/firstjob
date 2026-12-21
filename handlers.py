@@ -9,7 +9,7 @@ import time
 from datetime import datetime, timezone
 from functools import wraps
 
-from telegram import Update
+from telegram import ReactionTypeCustomEmoji, ReactionTypeEmoji, Update
 from telegram.error import Conflict, NetworkError
 from telegram.ext import ContextTypes
 
@@ -32,6 +32,25 @@ FRASES_TRABAJA = [
     "Menos ghosteo y más movimiento, {objetivo}",
     "Amorcito {objetivo}, tú muy presente… espiritualmente, porque en el cc no.",
 ]
+
+# Reacción al "compte" ya registrado (confirma que el bot está vivo y que contó la activación)
+REACCION_EMOJI = "🔥"                         # emoji normal, siempre de respaldo
+REACCION_PREMIUM_ID = "4960851921695934137"   # emoji premium; con None solo se usa REACCION_EMOJI
+
+
+async def _reaccionar(update: Update):
+    """Reacciona al mensaje. Si falla (reacción no permitida, red...), no afecta al registro."""
+    intentos = []
+    if REACCION_PREMIUM_ID:
+        intentos.append(ReactionTypeCustomEmoji(REACCION_PREMIUM_ID))
+    intentos.append(ReactionTypeEmoji(REACCION_EMOJI))
+
+    for reaccion in intentos:
+        try:
+            await update.message.set_reaction(reaccion)
+            return
+        except Exception:
+            logging.warning("No pude reaccionar con %r", reaccion, exc_info=True)
 
 
 def solo_admin(mensaje_rechazo: str):
@@ -72,7 +91,7 @@ async def top(update: Update, context: ContextTypes.DEFAULT_TYPE):
     mensaje = "<b>TOP DE COMPTES</b>\n\n"
     for i, (nombre, puntos) in enumerate(ranking, 1):
         medalla = {1: "🥇", 2: "🥈", 3: "🥉"}.get(i, f"{i}.")
-        mensaje += f"{medalla} <b> {aislar_nombre(nombre)}</b>: {puntos} veces\n"
+        mensaje += f"{medalla} <b>{aislar_nombre(nombre)}</b>: {puntos} veces\n"
     await update.message.reply_text(mensaje, parse_mode="HTML")
 
 
@@ -302,6 +321,7 @@ async def _registrar_entrada(update: Update, context: ContextTypes.DEFAULT_TYPE)
 
     if fue_nueva:
         logging.info("Registro: %s dijo %s", usuario.first_name, valores["keyword"])
+        await _reaccionar(update)
     else:
         llevas = int((datetime.now(timezone.utc) - inicio).total_seconds())
         await update.message.reply_text(
