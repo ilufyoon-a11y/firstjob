@@ -34,8 +34,8 @@ FRASES_TRABAJA = [
 ]
 
 # Reacción al "compte" ya registrado (confirma que el bot está vivo y que contó la activación)
-REACCION_EMOJI = "🔥"                         # emoji normal, siempre de respaldo
-REACCION_PREMIUM_ID = "4960851921695934137"   # emoji premium; con None solo se usa REACCION_EMOJI
+REACCION_EMOJI = "✍"                          # reacción al activar (y respaldo del premium)
+REACCION_PREMIUM_ID = "4960851921695934137"   # emoji premium de Min, guardado para cuando tenga Premium
 
 
 async def _reaccionar(update: Update):
@@ -273,7 +273,7 @@ async def setkeyword(update: Update, context: ContextTypes.DEFAULT_TYPE):
     nueva_palabra = context.args[0].lower()
     valores["keyword"] = nueva_palabra
     await asyncio.to_thread(db.guardar_config, "keyword", nueva_palabra)
-    await update.message.reply_text(f" Palabra de clave cambiada a: <b>{esc(nueva_palabra)}</b>", parse_mode="HTML")
+    await update.message.reply_text(f" Palabra clave cambiada a: <b>{esc(nueva_palabra)}</b>", parse_mode="HTML")
 
 
 @solo_admin("Solo el admin puede definir el tiempo.")
@@ -292,7 +292,7 @@ async def definir(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     resultado = await asyncio.to_thread(db.finalizar_pendiente, ids[0], int(context.args[1]))
     if not resultado:
-        await update.message.reply_text("La sesion pendiente ya fue resuelto.")
+        await update.message.reply_text("La sesión pendiente ya fue resuelta.")
         return
 
     nombre, seg = resultado
@@ -421,7 +421,7 @@ async def decision_admin(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Botones de la admin sobre una sesión pendiente: guardar lo calculado o definir los segundos."""
     q = update.callback_query
     if q.from_user.id not in ADMIN_IDS:
-        await q.answer("Solo el admin pueden decidir esto.", show_alert=True)
+        await q.answer("Solo el admin puede decidir esto.", show_alert=True)
         return
 
     await q.answer()
@@ -435,7 +435,7 @@ async def decision_admin(update: Update, context: ContextTypes.DEFAULT_TYPE):
             return
         nombre, seg = resultado
         await q.edit_message_text(
-            f"Se registraron los {formatear_duracion(seg)} de <b>{esc(nombre)}</b>.", parse_mode="HTML"
+            f"Tiempo registrado para <b>{esc(nombre)}</b>: {formatear_duracion(seg)}.", parse_mode="HTML"
         )
     else:  # "pdef"
         if not await asyncio.to_thread(db.existe_pendiente, pid):
