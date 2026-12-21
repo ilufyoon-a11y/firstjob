@@ -18,7 +18,7 @@ import basedatos as db
 from ajustes import ADMIN_IDS, DIAS_ES, MESES_ES, valores
 from reportes import generar_pdf_general
 from utilidades import (
-    aislar_nombre, avisar_admins, duracion_bonita, es_palabra_sola, esc,
+    aislar_nombre, avisar_admins, duracion_intervalos, es_palabra_sola, esc,
     etiqueta_texto, formatear_duracion, mencion_html,
 )
 
@@ -361,7 +361,7 @@ async def _registrar_salida(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if segundos is not None:
         await update.message.reply_text(
-            f"<b>Se ha registrado con éxito los {duracion_bonita(segundos)} que estuviste activa(o)</b>",
+            f"<b>Se ha registrado con éxito los {duracion_intervalos(segundos)} que estuviste activa(o)</b>",
             parse_mode="HTML",
         )
         logging.info("Salida: %s estuvo activo %s", usuario.first_name, formatear_duracion(segundos))
