@@ -90,8 +90,6 @@ async def top(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     mensaje = "🏆 <b>TOP DE COMPTES</b>\n\n"
     for i, (nombre, puntos) in enumerate(ranking, 1):
-        if i == 4:
-            mensaje += "\n"  # separa el podio del resto
         puesto = {1: "🥇", 2: "🥈", 3: "🥉"}.get(i, f"{i}.")
         mensaje += f"{puesto} <b>{aislar_nombre(nombre)}</b>: {puntos} {'vez' if puntos == 1 else 'veces'}\n"
     await update.message.reply_text(mensaje, parse_mode="HTML")
