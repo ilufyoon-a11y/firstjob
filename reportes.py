@@ -84,14 +84,12 @@ def generar_pdf_general(filas) -> bytes:
     """`filas`: [(fecha, nombre, username, total_segundos)]. Devuelve el PDF en bytes."""
     por_dia = {}      # fecha -> [(clave, etiqueta, segundos)]
     totales = {}      # clave -> segundos del periodo
-    etiquetas = {}    # clave -> texto a mostrar
     for fecha, nombre, username, total_segundos in filas:
         nombre = sanitizar_texto_pdf(nombre)
         etiqueta = f"@{sanitizar_texto_pdf(username)}" if username else nombre
         clave = username.lower() if username else nombre
         por_dia.setdefault(fecha, []).append((clave, etiqueta, int(total_segundos)))
         totales[clave] = totales.get(clave, 0) + int(total_segundos)
-        etiquetas[clave] = etiqueta
 
     claves_ordenadas = sorted(totales)
 
@@ -103,23 +101,11 @@ def generar_pdf_general(filas) -> bytes:
     )
     estilos = getSampleStyleSheet()
     estilo_titulo = ParagraphStyle("Titulo", parent=estilos["Title"], fontName="Times-Bold",
-                                   textColor=MAUVE_OSCURO, fontSize=28, spaceAfter=0, alignment=TA_LEFT)
+                                   textColor=MAUVE_OSCURO, fontSize=28, spaceAfter=18, alignment=TA_LEFT)
     estilo_seccion = ParagraphStyle("Seccion", parent=estilos["Normal"], fontName="Helvetica-Bold",
                                     textColor=MAUVE_OSCURO, fontSize=12, spaceBefore=6, spaceAfter=10)
 
-    elementos = [Paragraph("Reporte de Actividad", estilo_titulo)]
-
-    # Resumen del periodo
-    elementos.append(Paragraph("RESUMEN DEL PERIODO", estilo_seccion))
-    for clave, seg in sorted(totales.items(), key=lambda x: x[1], reverse=True):
-        color = _color_persona(clave, claves_ordenadas)
-        elementos.append(_pill(etiquetas[clave], formatear_duracion(seg), color, TEXTO_PDF, negrita=True))
-        elementos.append(Spacer(1, 6))
-
-    elementos.append(Spacer(1, 6))
-    elementos.append(_pill("Total general", formatear_duracion(sum(totales.values())),
-                           MAUVE, colors.white, negrita=True))
-    elementos.append(Spacer(1, 28))
+    elementos = [Paragraph("REPORTE DE ACTIVIDAD", estilo_titulo)]
 
     # Detalle por día
     elementos.append(Paragraph("DETALLE POR DÍA", estilo_seccion))
