@@ -1,5 +1,3 @@
-"""Punto de entrada: `python main.py`"""
-
 import asyncio
 import logging
 import time
