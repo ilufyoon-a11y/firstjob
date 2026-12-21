@@ -19,7 +19,7 @@ from ajustes import ADMIN_IDS, DIAS_ES, MESES_ES, valores
 from reportes import generar_pdf_general
 from utilidades import (
     aislar_nombre, avisar_admins, duracion_bonita, es_palabra_sola, esc,
-    etiqueta_texto, formatear_duracion,
+    etiqueta_texto, formatear_duracion, mencion_html,
 )
 
 FRASES_TRABAJA = [
@@ -121,8 +121,25 @@ async def bitacora(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def trabaja(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    objetivo = " ".join(context.args) if context.args else "alguien"
-    await update.message.reply_text(random.choice(FRASES_TRABAJA).format(objetivo=objetivo))
+    mensaje = update.effective_message
+    respondido = mensaje.reply_to_message
+    objetivo = None
+
+    if context.args:
+        objetivo = esc(" ".join(context.args))
+    # En grupos con temas, un mensaje normal "responde" a la creación del tema
+    elif respondido and not respondido.forum_topic_created and respondido.from_user:
+        autor = respondido.from_user
+        objetivo = mencion_html(autor.id, autor.first_name, autor.username)
+
+    frase = random.choice(FRASES_TRABAJA)
+    if objetivo:
+        frase = frase.replace("{objetivo}", objetivo)
+    else:
+        # Quita el hueco junto con la coma o el espacio que lo precede
+        frase = re.sub(r",?\s*\{objetivo\}", "", frase)
+
+    await mensaje.reply_text(frase, parse_mode="HTML")
 
 
 # =====================================================================
