@@ -360,8 +360,19 @@ async def _registrar_salida(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     if segundos is not None:
+        horas, minutos = segundos // 3600, (segundos % 3600) // 60
+        if horas:
+            articulo = "la" if horas == 1 else "las"
+        else:
+            articulo = "el" if minutos == 1 else "los"
+
+        if segundos < 60:
+            texto = "Se ha registrado con éxito tu actividad de menos de 1 minuto"
+        else:
+            texto = f"Se ha registrado con éxito {articulo} {duracion_intervalos(segundos)} que estuviste activa(o)"
+
         await update.message.reply_text(
-            f"<b>Se ha registrado con éxito los {duracion_intervalos(segundos)} que estuviste activa(o)</b>",
+            f"<b>{texto}</b>",
             parse_mode="HTML",
         )
         logging.info("Salida: %s estuvo activo %s", usuario.first_name, formatear_duracion(segundos))
