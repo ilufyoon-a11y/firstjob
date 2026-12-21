@@ -7,7 +7,7 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
 import ajustes
 import basedatos as db
-from utilidades import avisar_admins, duracion_bonita, esc, etiqueta_texto, formatear_duracion, mencion_html
+from utilidades import avisar_admins, duracion_intervalos, esc, etiqueta_texto, formatear_duracion, mencion_html
 
 
 async def _preguntar_presencia(bot):
@@ -30,7 +30,7 @@ async def _preguntar_presencia(bot):
 
 async def _avisar_vencidas(bot):
     """A quienes no respondieron a tiempo: se les cierra el chequeo y se pregunta a las admins qué hacer."""
-    espera = duracion_bonita(int(ajustes.ESPERA_RESPUESTA.total_seconds()))
+    espera = duracion_intervalos(int(ajustes.ESPERA_RESPUESTA.total_seconds()))
 
     for v in await asyncio.to_thread(db.pasar_vencidas_a_pendiente):
         etiqueta = etiqueta_texto(v["nombre"], v["username"])
